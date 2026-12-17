@@ -126,8 +126,13 @@ const Chispa = (() => {
           if (!es(a.resto[0], 'en')) throw fallo('Se escribe: guardar texto en "archivo.txt"', n);
           return {k: 'guardar', n, e: a.e, archivo: completa(a.resto.slice(1), n)};
         }
+        case 'descargar': { // descargar "dirección" en "archivo.apk"
+          const a = expresion(r, n);
+          if (!es(a.resto[0], 'en')) throw fallo('Se escribe: descargar "dirección" en "archivo"', n);
+          return {k: 'descargar', n, e: a.e, archivo: completa(a.resto.slice(1), n)};
+        }
         case 'devolver': return {k: 'devolver', n, e: completa(r, n)};
-        case 'mostrar': case 'avisar': case 'titulo': case 'abrir': case 'fondo': case 'app': case 'icono': case 'subtitulo': case 'color': case 'imagen':
+        case 'mostrar': case 'avisar': case 'titulo': case 'abrir': case 'fondo': case 'app': case 'icono': case 'subtitulo': case 'color': case 'imagen': case 'instalar':
           return {k: c.v, n, e: completa(r, n)};
         default: return {k: 'expr', n, e: completa(f, n)};
       }
@@ -165,7 +170,13 @@ const Chispa = (() => {
         return l[k - 1];
       },
       mayusculas: a => texto(a).toUpperCase(),
+      minusculas: a => texto(a).toLowerCase(),
+      redondear: (a, d) => {
+        const x = numero(a), k = d === undefined ? 0 : Math.min(10, Math.max(0, Math.floor(numero(d))));
+        return Math.round(x * 10 ** k) / 10 ** k;
+      },
       leer: a => host.leer(texto(a)),
+      existe: a => host.existe(texto(a)),
       hora: () => new Date().toLocaleTimeString('es'),
       fecha: () => new Date().toLocaleDateString('es')
     };
@@ -229,6 +240,7 @@ const Chispa = (() => {
             case 'funcion': funciones.set(s.nombre, s); break;
             case 'boton': host.boton(texto(v()), () => entrada(() => correr(s.cuerpo, amb))); break;
             case 'guardar': host.guardar(texto(valor(s.archivo, amb)), texto(v())); break;
+            case 'descargar': host.descargar(texto(v()), texto(valor(s.archivo, amb))); break;
             case 'devolver': return {valor: v()};
             case 'expr': v(); break;
             case 'app': case 'icono': break;

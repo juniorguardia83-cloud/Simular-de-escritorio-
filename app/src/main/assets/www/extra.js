@@ -18,6 +18,15 @@ function anfitrion(salida, titulo) {
     if (!nombreValido(n)) throw new Error('Nombre de archivo no válido');
     return 'Documentos/' + n;
   };
+  // busca un archivo por nombre en las carpetas del usuario
+  const buscarArchivo = n => {
+    if (!nombreValido(n)) throw new Error('Nombre de archivo no válido');
+    for (const c of ['Descargas', 'Documentos', 'Imagenes', 'Programas']) {
+      const r = c + '/' + n;
+      if (Android.tipoDe(r) === 'archivo') return r;
+    }
+    throw new Error('No encuentro "' + n + '" en C:\\Descargas ni C:\\Documentos');
+  };
   return {
     panel,
     mostrar,
@@ -43,7 +52,23 @@ function anfitrion(salida, titulo) {
       panel().append(el('img', {src: urlC(r)}));
     },
     guardar: (n, t) => { if (ok(Android.escribir(documento(n), t))) refrescar(); },
-    leer: n => JSON.parse(Android.leer(documento(n))).texto || ''
+    leer: n => JSON.parse(Android.leer(documento(n))).texto || '',
+    existe: n => nombreValido(n) && ['Descargas', 'Documentos', 'Imagenes'].some(c => Android.tipoDe(c + '/' + n) !== ''),
+    descargar: (u, n) => {
+      if (!/^https?:\/\//i.test(String(u))) throw new Error('La dirección debe empezar por http:// o https://');
+      if (!nombreValido(n)) throw new Error('Nombre de archivo no válido');
+      Android.descargarArchivo(String(u), n);
+      mostrar('Descargando ' + n + ' en C:\\Descargas…');
+    },
+    instalar: n => {
+      const r = buscarArchivo(n);
+      const e = ext(n);
+      if (e === 'apk') {
+        if (ok(Android.instalarApk(r))) mostrar('Abriendo el instalador de Android para "' + n + '"…');
+      } else if (e === 'chispa') mostrar(instalarChispa(r));
+      else if (['zip', 'html', 'htm'].includes(e)) mostrar(instalar(r));
+      else throw new Error('No sé instalar .' + e + ' (sí: .apk, .zip, .html y .chispa)');
+    }
   };
 }
 
