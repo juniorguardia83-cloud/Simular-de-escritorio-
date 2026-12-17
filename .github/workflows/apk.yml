@@ -22,6 +22,11 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: firma-escritorio-x
+      - name: Incluir Python (Pyodide)
+        run: |
+          npm pack pyodide@0.27.7
+          mkdir -p app/src/main/assets/www/py
+          tar xzf pyodide-0.27.7.tgz --strip-components=1 -C app/src/main/assets/www/py package/pyodide.js package/pyodide.asm.js package/pyodide.asm.wasm package/pyodide-lock.json package/python_stdlib.zip
       - run: gradle assembleDebug --no-daemon
       - run: cp app/build/outputs/apk/debug/app-debug.apk EscritorioX.apk
       - uses: actions/upload-artifact@v4
@@ -31,4 +36,4 @@ jobs:
       - name: Publicar descarga
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v1.1-${{ github.run_number }}" EscritorioX.apk --title "Escritorio X 1.1 (${{ github.run_number }})" --notes "Descarga EscritorioX.apk e instálalo."
+        run: gh release create "v1.2-${{ github.run_number }}" EscritorioX.apk --title "Escritorio X 1.2 (${{ github.run_number }})" --notes "Descarga EscritorioX.apk e instálalo."

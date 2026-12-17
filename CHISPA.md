@@ -23,6 +23,8 @@ fin
 | Bucles | `repetir 3 veces` … `fin` · `mientras n < 10` … `fin` |
 | Funciones | `funcion doble(x)` … `devolver x * 2` … `fin` |
 | Ventana | `titulo "Mi app"` · `boton "Ok"` … `fin` |
+| Listas | `l = ["a", "b"]` · `agregar(l, "c")` · `elemento(l, 1)` · `para cada x en l` … `fin` |
+| Diseño | `subtitulo "Hola"` · `separador` · `color "#4aa8ff"` · `imagen "foto.png"` · `limpiar` |
 | Sistema | `abrir "paint"` · `fondo "Noche"` |
 | Archivos (en Documentos) | `guardar "hola" en "a.txt"` · `leer("a.txt")` |
 | Otras | `azar(1,10)` · `largo("abc")` · `hora()` · `fecha()` |

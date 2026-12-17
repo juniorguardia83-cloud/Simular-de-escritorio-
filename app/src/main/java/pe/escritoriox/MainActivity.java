@@ -1,6 +1,7 @@
 package pe.escritoriox;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.os.BatteryManager;
@@ -10,6 +11,7 @@ import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.*;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -17,6 +19,8 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
 
 public class MainActivity extends Activity {
     private static final String INICIO = "https://escritorio.local/index.html";
@@ -59,6 +63,7 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 if (!"escritorio.local".equals(r.getUrl().getHost())) return vacio();
                 String p = r.getUrl().getPath();
+                if (p.equals("/_input")) return entrada(r.getUrl().getQueryParameter("p"));
                 try {
                     if (p.startsWith("/_c/")) {
                         // Del disco C: solo se sirven imágenes, audio y video
@@ -72,6 +77,28 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** input() de Python: muestra un cuadro y espera la respuesta (corre fuera del hilo principal). */
+    private WebResourceResponse entrada(String mensaje) {
+        final CountDownLatch listo = new CountDownLatch(1);
+        final String[] dato = {""};
+        runOnUiThread(() -> {
+            EditText campo = new EditText(this);
+            new AlertDialog.Builder(this)
+                    .setTitle(mensaje == null || mensaje.isEmpty() ? "Python pide un dato" : mensaje)
+                    .setView(campo)
+                    .setPositiveButton("Aceptar", (d, w) -> dato[0] = campo.getText().toString())
+                    .setOnDismissListener(d -> listo.countDown())
+                    .show();
+        });
+        try {
+            listo.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return new WebResourceResponse("text/plain", "UTF-8",
+                new ByteArrayInputStream(dato[0].getBytes(StandardCharsets.UTF_8)));
     }
 
     private void prepararNavegador() {
@@ -174,6 +201,7 @@ public class MainActivity extends Activity {
     private static String tipo(String p) {
         String e = p.substring(p.lastIndexOf('.') + 1).toLowerCase();
         if (e.equals("js") || e.equals("mjs")) return "text/javascript";
+        if (e.equals("wasm")) return "application/wasm";
         String t = MimeTypeMap.getSingleton().getMimeTypeFromExtension(e);
         return t != null ? t : "application/octet-stream";
     }

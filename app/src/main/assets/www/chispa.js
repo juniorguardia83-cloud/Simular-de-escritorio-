@@ -5,7 +5,7 @@ const Chispa = (() => {
   const fallo = (msg, linea) => Object.assign(new Error(msg), {linea});
 
   function fichas(t, n) {
-    const re = /\s*(?:(#.*)|("(?:\\.|[^"\\])*")|(\d+(?:\.\d+)?)|([A-Za-zÁÉÍÓÚÜÑáéíóúüñ_][\wÁÉÍÓÚÜÑáéíóúüñ]*)|(==|!=|<=|>=|[-+*\/%<>=(),:]))/y;
+    const re = /\s*(?:(#.*)|("(?:\\.|[^"\\])*")|(\d+(?:\.\d+)?)|([A-Za-zÁÉÍÓÚÜÑáéíóúüñ_][\wÁÉÍÓÚÜÑáéíóúüñ]*)|(==|!=|<=|>=|[-+*\/%<>=(),:\[\]]))/y;
     const out = [];
     let i = 0;
     t = t.trimEnd();
@@ -42,6 +42,11 @@ const Chispa = (() => {
       if (!x) throw fallo('Falta un valor', n);
       if (x.t === 'num' || x.t === 'texto') return {val: x.v};
       if (x.v === '(') { const e = logica(); exige(')'); return e; }
+      if (x.v === '[') {
+        const items = [];
+        if (!toma(']')) { do items.push(logica()); while (toma(',')); exige(']'); }
+        return {lista: items};
+      }
       if (x.v === '-') return {neg: primario()};
       if (x.v === 'no') return {no: comparacion()};
       if (x.v === 'verdadero' || x.v === 'falso') return {val: x.v === 'verdadero'};
@@ -104,6 +109,11 @@ const Chispa = (() => {
           const veces = es(r[r.length - 1], 'veces') ? r.slice(0, -1) : r;
           return {k: 'repetir', n, veces: completa(veces, n), cuerpo: cuerpo(n)};
         }
+        case 'para': { // para cada x en lista
+          if (!es(r[0], 'cada') || !r[1] || r[1].t !== 'id' || !es(r[2], 'en')) throw fallo('Se escribe: para cada x en lista', n);
+          return {k: 'para', n, nombre: r[1].v, e: completa(r.slice(3), n), cuerpo: cuerpo(n)};
+        }
+        case 'separador': case 'limpiar': return {k: c.v, n, e: {val: ''}};
         case 'mientras': return {k: 'mientras', n, cond: completa(r, n), cuerpo: cuerpo(n)};
         case 'boton': return {k: 'boton', n, e: completa(r, n), cuerpo: cuerpo(n)};
         case 'funcion': {
@@ -117,7 +127,7 @@ const Chispa = (() => {
           return {k: 'guardar', n, e: a.e, archivo: completa(a.resto.slice(1), n)};
         }
         case 'devolver': return {k: 'devolver', n, e: completa(r, n)};
-        case 'mostrar': case 'avisar': case 'titulo': case 'abrir': case 'fondo': case 'app': case 'icono':
+        case 'mostrar': case 'avisar': case 'titulo': case 'abrir': case 'fondo': case 'app': case 'icono': case 'subtitulo': case 'color': case 'imagen':
           return {k: c.v, n, e: completa(r, n)};
         default: return {k: 'expr', n, e: completa(f, n)};
       }
@@ -129,7 +139,7 @@ const Chispa = (() => {
   function crear(host) {
     const global = new Map(), funciones = new Map();
     let pasos = 0, hondo = 0;
-    const texto = v => (v === true ? 'verdadero' : v === false ? 'falso' : String(v));
+    const texto = v => (Array.isArray(v) ? v.map(texto).join(', ') : v === true ? 'verdadero' : v === false ? 'falso' : String(v));
     const limite = v => {
       if (typeof v === 'string' && v.length > MAX_TEXTO) throw fallo('El texto es demasiado largo');
       return v;
@@ -143,7 +153,18 @@ const Chispa = (() => {
     const nativas = {
       preguntar: a => host.preguntar(texto(a)),
       azar: (a, b) => { const x = numero(a), y = numero(b); return Math.floor(Math.random() * (y - x + 1)) + x; },
-      numero, largo: a => texto(a).length,
+      numero, largo: a => (Array.isArray(a) ? a.length : texto(a).length),
+      agregar: (l, x) => {
+        if (!Array.isArray(l) || l.length >= 10000) throw fallo('No se puede agregar a esa lista');
+        l.push(x);
+        return l.length;
+      },
+      elemento: (l, i) => {
+        const k = numero(i);
+        if (!Array.isArray(l) || !Number.isInteger(k) || k < 1 || k > l.length) throw fallo('No existe el elemento ' + texto(i));
+        return l[k - 1];
+      },
+      mayusculas: a => texto(a).toUpperCase(),
       leer: a => host.leer(texto(a)),
       hora: () => new Date().toLocaleTimeString('es'),
       fecha: () => new Date().toLocaleDateString('es')
@@ -157,6 +178,7 @@ const Chispa = (() => {
         if (global.has(e.nombre)) return global.get(e.nombre);
         throw fallo('No conozco la variable "' + e.nombre + '"');
       }
+      if (e.lista) return e.lista.map(x => valor(x, amb));
       if (e.neg) return -numero(valor(e.neg, amb));
       if (e.no) return !valor(e.no, amb);
       if (e.llamar) return llamar(e.llamar, e.args.map(a => valor(a, amb)));
@@ -198,6 +220,12 @@ const Chispa = (() => {
               for (let k = numero(valor(s.veces, amb)); k >= 1 && !r; k--) { paso(); r = correr(s.cuerpo, amb); }
               break;
             case 'mientras': while (!r && valor(s.cond, amb)) { paso(); r = correr(s.cuerpo, amb); } break;
+            case 'para': {
+              const l = v();
+              if (!Array.isArray(l)) throw fallo('"para cada" necesita una lista');
+              for (let k = 0; k < l.length && !r; k++) { paso(); amb.set(s.nombre, l[k]); r = correr(s.cuerpo, amb); }
+              break;
+            }
             case 'funcion': funciones.set(s.nombre, s); break;
             case 'boton': host.boton(texto(v()), () => entrada(() => correr(s.cuerpo, amb))); break;
             case 'guardar': host.guardar(texto(valor(s.archivo, amb)), texto(v())); break;

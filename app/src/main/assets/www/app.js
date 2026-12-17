@@ -45,7 +45,7 @@ function ventana(titulo, {ancho = 460, alto = 340, alCerrar} = {}) {
   const n = ventanas.length % 5;
   Object.assign(marco.style, {width: Math.min(ancho, area.width) + 'px', height: Math.min(alto, area.height) + 'px',
     left: Math.max(0, Math.min(100 + n * 24, area.width - ancho)) + 'px', top: Math.max(0, Math.min(10 + n * 24, area.height - alto)) + 'px'});
-  if (area.width < 600) marco.classList.add('max');
+  if (area.width < 600 || area.height < 300) marco.classList.add('max');
   Object.assign(v, {marco, titulo: t => { texto.textContent = v.nombre = t; dibujarTareas(); }});
   marco.addEventListener('pointerdown', () => activa !== v && enfocar(v));
   barra.addEventListener('pointerdown', ev => {
@@ -157,6 +157,9 @@ function abrir(r) {
   }
   const tag = {png: 'img', jpg: 'img', jpeg: 'img', gif: 'img', webp: 'img', bmp: 'img', svg: 'img',
     mp4: 'video', webm: 'video', mp3: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio'}[e];
+  if (e === 'py' || (e === 'js')) {
+    return confirm('¿Ejecutar ' + base(r) + '?\n(Cancelar para ver el código)') ? terminal(null, false, (e === 'py' ? 'python "' : 'js "') + ver(r) + '"') : notas(r);
+  }
   if (!tag) return notas(r);
   ventana(base(r)).cuerpo.append(el(tag, {className: 'medio', src: urlC(r), controls: true}));
 }
@@ -197,7 +200,7 @@ function explorador(inicio = '') {
         if (sel !== f.nombre) { sel = f.nombre; return pintar(); }
         if (f.carpeta) { ruta = unir(ruta, f.nombre); sel = null; pintar(); } else abrir(unir(ruta, f.nombre));
       }
-    }, el('b', {textContent: f.carpeta ? '📁' : '📄'}), el('span', {textContent: f.nombre}),
+    }, dibujo(f.carpeta ? 'carpeta' : 'archivo'), el('span', {textContent: f.nombre}),
       el('small', {textContent: f.carpeta ? '' : Math.ceil(f.tam / 1024) + ' KB'}))));
     if (!items.length) lista.append(el('div', {className: 'fila', textContent: 'Carpeta vacía'}));
   }
@@ -283,6 +286,7 @@ function pintura() {
 }
 
 const FONDOS = {
+  'Nebulosa': 'radial-gradient(ellipse 60% 45% at 78% 45%,#1d6fff66,transparent 70%),linear-gradient(115deg,transparent 46%,#2f8cff55 50%,transparent 54%),linear-gradient(65deg,transparent 60%,#7c3aed44 66%,transparent 72%),#02040a',
   'Azul': 'linear-gradient(135deg,#0f2c4d,#2f80ed)', 'Noche': 'linear-gradient(160deg,#05060a,#27204a)',
   'Bosque': 'linear-gradient(135deg,#0b3d2e,#3aa76d)', 'Atardecer': 'linear-gradient(135deg,#4a1c40,#e8743b)'
 };
@@ -321,21 +325,40 @@ tree              árbol de carpetas
 start <algo>      abrir archivo, programa o web
 instalar <algo>   instalar .zip, .html o .chispa
 chispa <archivo>  ejecutar un programa Chispa
+python [archivo.py | código]
+js [archivo.js | código]
+powershell        abrir PowerShell
 chispa mostrar 2+2   probar una línea
 tasklist / taskkill <n>
 systeminfo, ver, date, time, cls, exit
 Los archivos .bat se ejecutan escribiendo su nombre.
 Usa comillas si el nombre tiene espacios.`;
 
-function terminal(guion) {
-  let cwd = '';
-  const v = ventana('Símbolo del sistema', {ancho: 520, alto: 340});
+function terminal(guion, azul = false, inicial = '') {
+  let cwd = '', interactivo = null;
+  const v = ventana(azul ? 'PowerShell' : 'Símbolo del sistema', {ancho: 520, alto: 340, alCerrar: () => { lenguajes.parar(); }});
   const salida = el('pre');
   const pre = el('span');
   const campo = el('input', {autocapitalize: 'off', autocomplete: 'off', spellcheck: false});
   const form = el('form', {}, pre, campo);
   const p = t => { salida.append(t + '\n'); salida.scrollTop = salida.scrollHeight; };
-  const prompt_ = () => { pre.textContent = ver(cwd) + '>'; };
+  const indicador = () => (lenguajes && lenguajes.ocupado ? '' : interactivo === 'python' ? '>>>' : interactivo === 'javascript' ? 'js>' : (azul ? 'PS ' : '') + ver(cwd) + '>');
+  const prompt_ = () => { pre.textContent = indicador(); };
+  const botonParar = boton('■ Detener', () => { lenguajes.parar(); p('^C'); });
+  let lenguajes = null;
+  lenguajes = motor(p, () => { botonParar.hidden = true; prompt_(); });
+  botonParar.hidden = true;
+  const lanzar = (lenguaje, codigo) => { botonParar.hidden = false; lenguajes.correr(lenguaje, codigo); };
+  // "python", "python archivo.py" o "python print(1)"
+  function programar(lenguaje, resto) {
+    const t = resto.trim().replace(/^"|"$/g, '');
+    if (!t) { interactivo = lenguaje; return p('Escribe código. Para volver: exit()'); }
+    if (['py', 'js'].includes(ext(t))) {
+      const d = JSON.parse(Android.leer(resolver(t)));
+      return d.texto === undefined ? p('No se puede leer ' + t) : lanzar(lenguaje, d.texto);
+    }
+    lanzar(lenguaje, resto);
+  }
 
   function resolver(a = '') {
     let t = a.replace(/\\/g, '/');
@@ -363,6 +386,11 @@ function terminal(guion) {
       error(Android.escribir(r, previo + red[1] + '\n'));
       return refrescar();
     }
+    const cod = linea.match(/^\s*(python|py|js|node)(?:\s+(.*))?$/i);
+    if (cod) {
+      programar(/^p/i.test(cod[1]) ? 'python' : 'javascript', cod[2] || '');
+      return prompt_();
+    }
     const directa = linea.match(/^\s*chispa\s+(.+)$/i);
     if (directa) {
       const t = directa[1].trim().replace(/^"|"$/g, '');
@@ -371,11 +399,18 @@ function terminal(guion) {
     }
     const [cmd = '', ...a] = (linea.match(/"[^"]*"|\S+/g) || []).map(s => s.replace(/^"|"$/g, ''));
     const falta = n => { if (a.length >= n) return false; p('Faltan datos. Escribe: ayuda'); return true; };
-    switch (cmd.toLowerCase().replace(/^@/, '')) {
+    // nombres al estilo PowerShell
+    const PS = {'get-childitem': 'dir', 'set-location': 'cd', 'get-content': 'type', 'copy-item': 'copy', 'move-item': 'move',
+      'remove-item': 'del', 'rename-item': 'ren', 'clear-host': 'cls', 'get-process': 'tasklist', 'start-process': 'start', pwd: 'cd', cat: 'type', clear: 'cls'};
+    const orden = cmd.toLowerCase().replace(/^@/, '');
+    switch (PS[orden] || orden) {
+      case 'powershell': terminal(null, true); break;
+      case 'java': case 'javac': p('Java no está disponible en esta versión.'); break;
+      case 'pip': p('pip no está disponible: Python trae solo su librería estándar.'); break;
       case '': case 'rem': case 'pause': break;
       case 'ayuda': case 'help': p(AYUDA); break;
       case 'cls': salida.textContent = ''; break;
-      case 'ver': p('Escritorio X 1.1'); break;
+      case 'ver': p('Escritorio X 1.2'); break;
       case 'echo': if (a.join(' ').toLowerCase() !== 'off') p(a.join(' ')); break;
       case 'dir': case 'ls': {
         const r = resolver(a[0]), l = listar(r);
@@ -470,43 +505,59 @@ function terminal(guion) {
   form.onsubmit = e => {
     e.preventDefault();
     const l = campo.value; campo.value = '';
-    p(ver(cwd) + '>' + l);
+    if (lenguajes.ocupado) return p('Hay un programa en marcha. Pulsa Detener.');
+    p(indicador() + l);
+    if (interactivo) {
+      if (/^\s*(exit|quit)(\(\))?\s*$/.test(l)) interactivo = null; else if (l.trim()) lanzar(interactivo, l);
+      return prompt_();
+    }
     correr(l);
   };
-  v.cuerpo.append(el('div', {className: 'consola'}, salida, form));
-  p('Escritorio X [Versión 1.1]\nEscribe "ayuda" para ver los comandos.\n');
-  if (guion) lote(guion, 1);
+  v.cuerpo.append(el('div', {className: 'consola' + (azul ? ' azul' : '')}, botonParar, salida, form));
+  p('Escritorio X [Versión 1.2]\nEscribe "ayuda" para ver los comandos.\n');
   prompt_();
+  if (guion) lote(guion, 1);
+  if (inicial) { p(indicador() + inicial); correr(inicial); }
 }
 
 // ---------- escritorio y menú ----------
 const APPS = [
-  {icono: '💻', nombre: 'Este equipo', alias: 'explorer', abrir: () => explorador('')},
-  {icono: '📥', nombre: 'Descargas', alias: 'descargas', abrir: () => explorador('Descargas')},
-  {icono: '🌐', nombre: 'Navegador', alias: 'navegador', abrir: () => navegador()},
-  {icono: '⬛', nombre: 'Terminal', alias: 'cmd', abrir: () => terminal()},
-  {icono: '📝', nombre: 'Bloc de notas', alias: 'notepad', abrir: () => notas()},
-  {icono: '🧮', nombre: 'Calculadora', alias: 'calc', abrir: calculadora},
-  {icono: '🎨', nombre: 'Pintura', alias: 'paint', abrir: pintura},
-  {icono: '⚙️', nombre: 'Configuración', alias: 'control', abrir: configuracion}
+  {icono: 'equipo', nombre: 'Este equipo', alias: 'explorer', abrir: () => explorador('')},
+  {icono: 'descargas', nombre: 'Descargas', alias: 'descargas', abrir: () => explorador('Descargas')},
+  {icono: 'navegador', nombre: 'Navegador', alias: 'navegador', abrir: () => navegador()},
+  {icono: 'terminal', nombre: 'Terminal', alias: 'cmd', abrir: () => terminal()},
+  {icono: 'terminal', nombre: 'PowerShell', alias: 'powershell', abrir: () => terminal(null, true)},
+  {icono: 'notas', nombre: 'Bloc de notas', alias: 'notepad', abrir: () => notas()},
+  {icono: 'calculadora', nombre: 'Calculadora', alias: 'calc', abrir: calculadora},
+  {icono: 'pintura', nombre: 'Pintura', alias: 'paint', abrir: pintura},
+  {icono: 'ajustes', nombre: 'Configuración', alias: 'control', abrir: configuracion}
 ];
-const instalados = () => programas().map(p => ({icono: '🧩', nombre: p.nombre, ruta: 'Programas/' + p.nombre, abrir: () => ejecutar(p.nombre)}))
+const instalados = () => programas().map(p => ({icono: 'programa', nombre: p.nombre, ruta: 'Programas/' + p.nombre, abrir: () => ejecutar(p.nombre)}))
   .concat(appsChispa());
 const todas = () => APPS.concat(instalados());
+const acceso = (a, alTocar = a.abrir) => el('button', {className: 'icono', type: 'button', onclick: alTocar}, dibujo(a.icono, a.emoji), a.nombre);
 function dibujarIconos() {
-  $('#iconos').replaceChildren(...todas().map(a =>
-    el('button', {className: 'icono', onclick: a.abrir}, el('b', {textContent: a.icono}), a.nombre)));
+  $('#iconos').replaceChildren(...todas().map(a => acceso(a)));
 }
+const cerrarMenu = () => { $('#menu').hidden = true; colocarWeb(); };
+$('#inicio').append(dibujo('logo'));
 $('#inicio').onclick = () => {
   const m = $('#menu');
-  m.replaceChildren(...todas().map(a => boton(a.icono + '  ' + a.nombre, () => { m.hidden = true; a.abrir(); colocarWeb(); })),
-    boton('🔒  Bloquear', bloquear),
-    boton('⏻  Apagar', () => Android.apagar()));
-  m.hidden = !m.hidden;
+  if (!m.hidden) return cerrarMenu();
+  const rejilla = el('div', {className: 'rejilla'});
+  const buscar = el('input', {placeholder: 'Buscar apps'});
+  const pintar = () => rejilla.replaceChildren(...todas()
+    .filter(a => a.nombre.toLowerCase().includes(buscar.value.toLowerCase()))
+    .map(a => acceso(a, () => { m.hidden = true; a.abrir(); colocarWeb(); })));
+  buscar.oninput = pintar;
+  pintar();
+  m.replaceChildren(buscar, rejilla, el('div', {className: 'pie'},
+    boton('🔒 Bloquear', bloquear), boton('⏻ Apagar', () => Android.apagar())));
+  m.hidden = false;
   colocarWeb();
 };
 $('#escritorio').addEventListener('pointerdown', e => {
-  if (e.target.id === 'iconos') { $('#menu').hidden = true; colocarWeb(); }
+  if (e.target.id === 'iconos') cerrarMenu();
 });
 const reloj = () => {
   const d = new Date();

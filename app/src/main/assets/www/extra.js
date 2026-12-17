@@ -33,6 +33,15 @@ function anfitrion(salida, titulo) {
       else throw new Error('No puedo abrir "' + t + '"');
     },
     fondo: t => { if (!cambiarFondo('fondo', t)) throw new Error('No existe el fondo "' + t + '"'); },
+    subtitulo: t => panel().append(el('h2', {textContent: t})),
+    separador: () => panel().append(el('hr')),
+    limpiar: () => panel().replaceChildren(),
+    color: t => { panel().style.color = t; },
+    imagen: t => {
+      const r = 'Imagenes/' + t;
+      if (!nombreValido(t) || Android.tipoDe(r) !== 'archivo') throw new Error('No está en Imagenes: ' + t);
+      panel().append(el('img', {src: urlC(r)}));
+    },
     guardar: (n, t) => { if (ok(Android.escribir(documento(n), t))) refrescar(); },
     leer: n => JSON.parse(Android.leer(documento(n))).texto || ''
   };
@@ -60,7 +69,7 @@ function instalarChispa(r) {
 const appsChispa = () => (listar('Programas') || []).filter(f => !f.carpeta && ext(f.nombre) === 'chispa').map(f => {
   const r = 'Programas/' + f.nombre;
   const info = Chispa.datos(JSON.parse(Android.leer(r)).texto || '');
-  return {icono: info.icono || '⚡', nombre: info.nombre || f.nombre.replace(/\.chispa$/i, ''), ruta: r, abrir: () => lanzarChispa(r)};
+  return {icono: 'programa', emoji: info.icono || '⚡', nombre: info.nombre || f.nombre.replace(/\.chispa$/i, ''), ruta: r, abrir: () => lanzarChispa(r)};
 });
 
 const EJEMPLO = `app "Adivina"
@@ -105,7 +114,7 @@ function cambiarFondo(clave, valor) {
 }
 function ponerFondos() {
   for (const c of ['fondo', 'bloqueo']) {
-    document.documentElement.style.setProperty(variable(c), cssFondo(preferencia(c)) || FONDOS[c === 'fondo' ? 'Azul' : 'Noche']);
+    document.documentElement.style.setProperty(variable(c), cssFondo(preferencia(c)) || FONDOS[c === 'fondo' ? 'Nebulosa' : 'Noche']);
   }
 }
 function selectorFondo(clave) {
@@ -114,7 +123,7 @@ function selectorFondo(clave) {
   const s = el('select', {onchange: () => cambiarFondo(clave, s.value)},
     ...Object.keys(FONDOS).map(n => el('option', {value: n, textContent: n})),
     ...['Imagenes', 'Descargas'].flatMap(r => fotos(r, 0)).map(r => el('option', {value: 'C:' + r, textContent: ver(r)})));
-  s.value = preferencia(clave) || (clave === 'fondo' ? 'Azul' : 'Noche');
+  s.value = preferencia(clave) || (clave === 'fondo' ? 'Nebulosa' : 'Noche');
   return s;
 }
 
@@ -136,7 +145,7 @@ function bloquear() {
   for (const s of ['#escritorio', '#barra']) $(s).inert = true;
   const campo = el('input', {type: 'password', placeholder: 'Contraseña', autocomplete: 'off'});
   const msg = el('div');
-  const form = el('form', {}, el('b', {textContent: '🔒 Escritorio X'}), campo, el('button', {textContent: 'Entrar'}), msg);
+  const form = el('form', {}, dibujo('logo'), el('b', {textContent: 'Escritorio X'}), campo, el('button', {textContent: 'Entrar'}), msg);
   const capa = el('div', {id: 'bloqueo'}, form);
   form.onsubmit = async e => {
     e.preventDefault();
