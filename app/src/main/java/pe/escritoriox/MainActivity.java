@@ -3,7 +3,9 @@ package pe.escritoriox;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -153,7 +155,11 @@ public class MainActivity extends Activity {
     private void descargar(String url, String agente, String disposicion, String mime) {
         String nombre = URLUtil.guessFileName(url, disposicion, mime).replaceAll("[\\\\/:*?\"<>|]", "_");
         if (nombre.startsWith(".")) nombre = "archivo" + nombre;
-        final String base = nombre;
+        bajar(url, nombre, agente);
+    }
+
+    /** Baja una dirección a C:\Descargas (del navegador o pedida por la terminal y Chispa). */
+    private void bajar(String url, String base, String agente) {
         final String cookie = CookieManager.getInstance().getCookie(url);
         js("aviso(" + JSONObject.quote("Descargando " + base + "…") + ")");
         new Thread(() -> {
@@ -198,7 +204,7 @@ public class MainActivity extends Activity {
                 new ByteArrayInputStream(new byte[0]));
     }
 
-    private static String tipo(String p) {
+    static String tipo(String p) {
         String e = p.substring(p.lastIndexOf('.') + 1).toLowerCase();
         if (e.equals("js") || e.equals("mjs")) return "text/javascript";
         if (e.equals("wasm")) return "application/wasm";
@@ -299,6 +305,44 @@ public class MainActivity extends Activity {
                 return new JSONObject().put("nombre", disco.instalar(r)).toString();
             } catch (Exception e) {
                 return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        /** Descarga una dirección a C:\Descargas (la piden la terminal y Chispa). */
+        @JavascriptInterface
+        public void descargarArchivo(String url, String nombre) {
+            if (url == null || !url.matches("(?i)https?://.*")) {
+                js("aviso('Solo puedo descargar direcciones http o https')");
+                return;
+            }
+            String n = (nombre == null || nombre.trim().isEmpty())
+                    ? URLUtil.guessFileName(url, null, null)
+                    : nombre.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (n.startsWith(".")) n = "archivo" + n;
+            bajar(url, n, "Mozilla/5.0 (Linux; Android) EscritorioX/1.3");
+        }
+
+        /** Pasa un .apk al instalador de Android (el teléfono pide permiso la primera vez). */
+        @JavascriptInterface
+        public String instalarApk(String r) {
+            try {
+                File f = disco.ruta(r);
+                if (!f.isFile()) return "No existe el archivo";
+                if (!f.getName().toLowerCase().endsWith(".apk")) return "No es un archivo .apk";
+                Uri uri = Uri.parse("content://pe.escritoriox.archivos/" + f.getCanonicalPath());
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(uri, "application/vnd.android.package-archive");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(i);
+                    } catch (Exception e) {
+                        js("aviso(" + JSONObject.quote("Android no pudo abrir el instalador: " + e.getMessage()) + ")");
+                    }
+                });
+                return "";
+            } catch (Exception e) {
+                return e.getMessage() == null ? "Error" : e.getMessage();
             }
         }
 

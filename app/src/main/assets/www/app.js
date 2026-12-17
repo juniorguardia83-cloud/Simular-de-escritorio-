@@ -140,12 +140,17 @@ function instalar(r) {
   refrescar();
   return 'Instalado: ' + res.nombre;
 }
-const SIN_APK = 'Los .apk y .exe no se pueden instalar dentro del escritorio. Se quedan guardados en C:.';
+const SIN_APK = 'Los .exe y .msi de Windows no se pueden instalar dentro del escritorio. Se quedan guardados en C:.';
 
 function abrir(r) {
   if (Android.tipoDe(r) === 'carpeta') return explorador(r);
   const e = ext(r);
-  if (['apk', 'exe', 'msi'].includes(e)) return aviso(SIN_APK);
+  if (e === 'apk') {
+    if (confirm('¿Instalar ' + base(r) + ' con el instalador de Android?\n(Android pedirá permiso para instalar apps desconocidas)'))
+      ok(Android.instalarApk(r)) && aviso('Abriendo el instalador de Android…');
+    return;
+  }
+  if (['exe', 'msi'].includes(e)) return aviso(SIN_APK);
   if (['zip', 'html', 'htm'].includes(e)) {
     if (confirm('¿Instalar ' + base(r) + ' como programa?')) aviso(instalar(r));
     return;
@@ -314,6 +319,110 @@ function configuracion() {
 }
 
 // ---------- terminal ----------
+// Paquetes del escritorio: programas listos para instalar con "pkg instalar"
+const PAQUETES = {
+  'trivia': {desc: 'Juego de preguntas en Chispa', archivos: {'Documentos/trivia.chispa': `app "Trivia"
+icono "🧠"
+
+puntos = 0
+mostrar "Responde escribiendo el número de la opción"
+
+boton "Pregunta 1"
+    r = preguntar "¿Cuánto es 12 x 12? 1) 124  2) 144  3) 134"
+    si r == "2"
+        puntos = puntos + 1
+        mostrar "¡Correcto!"
+    sino
+        mostrar "Era la 2: 144"
+    fin
+fin
+
+boton "Pregunta 2"
+    r = preguntar "¿En qué carpeta caen las descargas? 1) C:\\Descargas  2) C:\\Imagenes  3) C:\\Programas"
+    si r == "1"
+        puntos = puntos + 1
+        mostrar "¡Correcto!"
+    sino
+        mostrar "Era la 1: C:\\Descargas"
+    fin
+fin
+
+boton "Pregunta 3"
+    r = preguntar "¿Qué orden guarda texto? 1) leer  2) guardar  3) abrir"
+    si r == "2"
+        puntos = puntos + 1
+        mostrar "¡Correcto!"
+    sino
+        mostrar "Era la 2: guardar"
+    fin
+fin
+
+boton "Ver mi puntaje"
+    si puntos == 3
+        mostrar "¡Perfecto! 3 de 3 ⭐"
+    sino
+        mostrar "Tu puntaje: " + puntos + " de 3"
+    fin
+fin
+`}},
+  'ahorcado': {desc: 'Juego del ahorcado en Chispa', archivos: {'Documentos/ahorcado.chispa': `app "Ahorcado"
+icono "🔤"
+
+palabras = ["gato", "casa", "perro", "tren", "chispa", "ventana"]
+oculta = elemento(palabras, azar(1, largo(palabras)))
+fallas = 0
+halladas = ""
+titulo "Ahorcado - una letra por vez"
+
+boton "Probar letra"
+    letra = preguntar "¿Qué letra?"
+    si largo(letra) != 1
+        mostrar "Escribe una sola letra"
+    sino
+        si oculta == letra
+            halladas = halladas + letra
+            mostrar "¡Está! Llevas: " + halladas
+        sino
+            fallas = fallas + 1
+            mostrar "No está. Fallas: " + fallas + " de 6"
+        fin
+    fin
+    si fallas >= 6
+        mostrar "Perdiste. La palabra era: " + oculta
+    fin
+fin
+
+boton "Arriesgar palabra"
+    dicha = preguntar "¿Cuál es la palabra?"
+    si dicha == oculta
+        mostrar "¡Ganaste! 🎉"
+    sino
+        mostrar "No era. Sigue jugando"
+    fin
+fin
+`}},
+  'convertidor': {desc: 'Convierte unidades en Chispa', archivos: {'Documentos/convertidor.chispa': `app "Convertidor"
+icono "📏"
+
+boton "Kilómetros a millas"
+    km = numero(preguntar "¿Cuántos km?")
+    mostrar km + " km = " + redondear(km * 0.6214, 2) + " millas"
+fin
+
+boton "Celsius a Fahrenheit"
+    c = numero(preguntar "¿Grados C?")
+    mostrar c + " °C = " + redondear(c * 9 / 5 + 32, 1) + " °F"
+fin
+
+boton "Soles a dólares"
+    s = numero(preguntar "¿Cuántos soles?")
+    mostrar "S/ " + s + " ≈ $ " + redondear(s / 3.75, 2)
+fin
+`}},
+  'hola-python': {desc: 'Primer script de Python', archivos: {'Documentos/hola.py': `# Ejecútalo en la Terminal: python hola.py\nnombre = input("¿Cómo te llamas? ")\nprint("Hola,", nombre)\nfor i in range(1, 6):\n    print(i, "x 7 =", i * 7)\n`}},
+  'hola-js': {desc: 'Primer script de JavaScript', archivos: {'Documentos/hola.js': `// Ejecútalo en la Terminal: js hola.js\nfor (let i = 1; i <= 5; i++) console.log(i, 'x 7 =', i * 7);\nconsole.log('Listo, bienvenido a Escritorio X');\n`}}
+};
+
 const AYUDA = `dir [ruta]        ver archivos
 cd <ruta>         cambiar de carpeta
 md / rd [/s]      crear o borrar carpeta
@@ -324,13 +433,19 @@ del <archivo>     borrar
 tree              árbol de carpetas
 start <algo>      abrir archivo, programa o web
 instalar <algo>   instalar .zip, .html o .chispa
+apk <archivo>     instalar un .apk con Android
+wget <url>        descargar una dirección a C:\\Descargas
+pkg listar        ver los paquetes del escritorio
+pkg instalar <n>  instalar un paquete
+pkg quitar <n>    desinstalar un paquete
+chispa            modo interactivo de Chispa
 chispa <archivo>  ejecutar un programa Chispa
 python [archivo.py | código]
 js [archivo.js | código]
 powershell        abrir PowerShell
 chispa mostrar 2+2   probar una línea
 tasklist / taskkill <n>
-systeminfo, ver, date, time, cls, exit
+whoami, hostname, df, systeminfo, ver, date, time, cls, exit
 Los archivos .bat se ejecutan escribiendo su nombre.
 Usa comillas si el nombre tiene espacios.`;
 
@@ -342,7 +457,7 @@ function terminal(guion, azul = false, inicial = '') {
   const campo = el('input', {autocapitalize: 'off', autocomplete: 'off', spellcheck: false});
   const form = el('form', {}, pre, campo);
   const p = t => { salida.append(t + '\n'); salida.scrollTop = salida.scrollHeight; };
-  const indicador = () => (lenguajes && lenguajes.ocupado ? '' : interactivo === 'python' ? '>>>' : interactivo === 'javascript' ? 'js>' : (azul ? 'PS ' : '') + ver(cwd) + '>');
+  const indicador = () => (lenguajes && lenguajes.ocupado ? '' : interactivo === 'python' ? '>>>' : interactivo === 'javascript' ? 'js>' : interactivo === 'chispa' ? 'chispa>' : (azul ? 'PS ' : '') + ver(cwd) + '>');
   const prompt_ = () => { pre.textContent = indicador(); };
   const botonParar = boton('■ Detener', () => { lenguajes.parar(); p('^C'); });
   let lenguajes = null;
@@ -397,6 +512,11 @@ function terminal(guion, azul = false, inicial = '') {
       if (ext(t) === 'chispa') lanzarChispa(resolver(t), p); else chispaLinea(directa[1]);
       return prompt_();
     }
+    if (/^\s*chispa\s*$/i.test(linea)) {
+      interactivo = 'chispa';
+      p('Modo Chispa. Escribe órdenes; las variables se conservan. Para volver: exit()');
+      return prompt_();
+    }
     const [cmd = '', ...a] = (linea.match(/"[^"]*"|\S+/g) || []).map(s => s.replace(/^"|"$/g, ''));
     const falta = n => { if (a.length >= n) return false; p('Faltan datos. Escribe: ayuda'); return true; };
     // nombres al estilo PowerShell
@@ -410,7 +530,7 @@ function terminal(guion, azul = false, inicial = '') {
       case '': case 'rem': case 'pause': break;
       case 'ayuda': case 'help': p(AYUDA); break;
       case 'cls': salida.textContent = ''; break;
-      case 'ver': p('Escritorio X 1.2'); break;
+      case 'ver': p('Escritorio X 1.3'); break;
       case 'echo': if (a.join(' ').toLowerCase() !== 'off') p(a.join(' ')); break;
       case 'dir': case 'ls': {
         const r = resolver(a[0]), l = listar(r);
@@ -471,13 +591,63 @@ function terminal(guion, azul = false, inicial = '') {
       case 'instalar': case 'install': {
         if (falta(1)) break;
         const r = resolver(a.join(' '));
+        if (ext(r) === 'apk') { ok(Android.instalarApk(r)) && p('Abriendo el instalador de Android…'); break; }
         p(ext(r) === 'chispa' ? instalarChispa(r) : instalar(r));
+        break;
+      }
+      case 'apk': {
+        if (falta(1)) break;
+        const r = resolver(a.join(' '));
+        if (Android.tipoDe(r) !== 'archivo') p('No se encuentra el archivo');
+        else if (ext(r) !== 'apk') p('No es un archivo .apk');
+        else if (ok(Android.instalarApk(r))) p('Abriendo el instalador de Android…');
+        break;
+      }
+      case 'wget': case 'curl': {
+        const u = a.find(x => /^https?:\/\//i.test(x));
+        if (!u) { p('Se escribe: wget https://ejemplo.com/archivo.apk [nombre]'); break; }
+        const dado = a[a.length - 1];
+        const nombre = dado !== u && !dado.startsWith('-') ? dado : '';
+        Android.descargarArchivo(u, nombre);
+        p('Descargando ' + u + ' en C:\\Descargas… (en segundo plano)');
+        break;
+      }
+      case 'pkg': case 'apt': {
+        const sub = (a[0] || '').toLowerCase(), nom = (a[1] || '').toLowerCase();
+        const nombres = Object.keys(PAQUETES);
+        if (sub === 'listar' || sub === 'list' || sub === '') {
+          p('Paquetes del escritorio:\n');
+          nombres.forEach(n => p('  ' + n.padEnd(14) + (Android.tipoDe(Object.keys(PAQUETES[n].archivos)[0]) === 'archivo' ? '[instalado] ' : '[          ] ') + PAQUETES[n].desc));
+          p('\nUsa: pkg instalar <nombre>   ·   pkg quitar <nombre>');
+        } else if (['instalar', 'install', 'i'].includes(sub)) {
+          if (!PAQUETES[nom]) { p('No existe ese paquete. Usa: pkg listar'); break; }
+          const errs = [];
+          Object.entries(PAQUETES[nom].archivos).forEach(([r, c]) => {
+            const e = Android.escribir(r, c);
+            if (e) errs.push(r + ': ' + e);
+          });
+          refrescar();
+          p(errs.length ? errs.join('\n') : 'Instalado: ' + nom + '\nMíralo en el menú de inicio o en C:\\Documentos');
+        } else if (['quitar', 'remove', 'uninstall'].includes(sub)) {
+          if (!PAQUETES[nom]) { p('No existe ese paquete. Usa: pkg listar'); break; }
+          Object.keys(PAQUETES[nom].archivos).forEach(r => { if (Android.tipoDe(r) === 'archivo') error(Android.borrar(r)); });
+          refrescar();
+          p('Quitado: ' + nom);
+        } else p('Usa: pkg listar | pkg instalar <nombre> | pkg quitar <nombre>');
         break;
       }
       case 'tasklist': ventanas.forEach(x => p(String(x.id).padEnd(5) + x.nombre)); break;
       case 'taskkill': {
         const x = ventanas.find(w => String(w.id) === a[a.length - 1]);
         if (x) cerrar(x); else p('No existe ese número (mira tasklist)');
+        break;
+      }
+      case 'whoami': p('usuario\\escritorio-x'); break;
+      case 'hostname': p('escritorio-x'); break;
+      case 'df': {
+        const s = JSON.parse(Android.sistema());
+        const gb = n => (n / 1073741824).toFixed(1) + ' GB';
+        p('C:  ' + gb(s.total - s.libre) + ' usados  ·  ' + gb(s.libre) + ' libres  ·  ' + gb(s.total) + ' total');
         break;
       }
       case 'systeminfo': {
@@ -508,13 +678,15 @@ function terminal(guion, azul = false, inicial = '') {
     if (lenguajes.ocupado) return p('Hay un programa en marcha. Pulsa Detener.');
     p(indicador() + l);
     if (interactivo) {
-      if (/^\s*(exit|quit)(\(\))?\s*$/.test(l)) interactivo = null; else if (l.trim()) lanzar(interactivo, l);
+      if (/^\s*(exit|quit)(\(\))?\s*$/.test(l)) interactivo = null;
+      else if (l.trim() && interactivo === 'chispa') chispaLinea(l);
+      else if (l.trim()) lanzar(interactivo, l);
       return prompt_();
     }
     correr(l);
   };
   v.cuerpo.append(el('div', {className: 'consola' + (azul ? ' azul' : '')}, botonParar, salida, form));
-  p('Escritorio X [Versión 1.2]\nEscribe "ayuda" para ver los comandos.\n');
+  p('Escritorio X [Versión 1.3]\nEscribe "ayuda" para ver los comandos.\n');
   prompt_();
   if (guion) lote(guion, 1);
   if (inicial) { p(indicador() + inicial); correr(inicial); }

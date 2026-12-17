@@ -7,7 +7,7 @@ const ICONOS = (() => {
     return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect x="2" y="2" width="44" height="44" rx="12" fill="url(#${id})"/>${dentro}</svg>`;
   };
   return {
-    logo: ficha('#0a1224', '#000000', trazo('M10 13h28v19H10zM18 39h12M24 32v7', ' style="stroke:#4aa8ff"') + trazo('M18 18l12 9M30 18l-12 9')),
+    logo: ficha('#0a1224', '#000000', trazo('M10 13h28v19H10zM18 39h12M24 32v7', ' style="stroke:#4aa8ff"') + '<path d="M26.5 16l-7 9h4.5l-2 6.5L31 21.5h-4.5z" fill="#FFC93C"/>'),
     equipo: ficha('#38bdf8', '#2563eb', trazo('M11 13h26v18H11zM18 37h12M24 31v6')),
     descargas: ficha('#34d399', '#059669', trazo('M24 11v18M16 22l8 8 8-8M13 37h22')),
     navegador: ficha('#22d3ee', '#4f46e5', trazo('M24 11a13 13 0 1 0 .01 0zM11 24h26M24 11c-9 8-9 18 0 26M24 11c9 8 9 18 0 26')),
