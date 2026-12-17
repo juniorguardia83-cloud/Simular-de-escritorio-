@@ -1,0 +1,496 @@
+'use strict';
+const $ = s => document.querySelector(s);
+// crea elementos usando textContent: los nombres de archivo nunca se interpretan como HTML
+function el(tag, props = {}, ...hijos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...hijos);
+  return e;
+}
+const boton = (texto, onclick, props = {}) => el('button', {textContent: texto, onclick, type: 'button', ...props});
+
+function aviso(t) {
+  const d = el('div', {textContent: t});
+  $('#avisos').append(d);
+  setTimeout(() => d.remove(), 3500);
+}
+window.aviso = aviso;
+const ok = error => { if (error) aviso(error); return !error; };
+
+// ---------- rutas: por dentro "Carpeta/archivo", en pantalla "C:\Carpeta\archivo" ----------
+const ver = r => 'C:\\' + r.split('/').join('\\');
+const unir = (a, b) => a ? a + '/' + b : b;
+const padre = r => r.split('/').slice(0, -1).join('/');
+const base = r => r.split('/').pop();
+const ext = r => (base(r).includes('.') ? base(r).split('.').pop().toLowerCase() : '');
+const listar = r => {
+  const l = JSON.parse(Android.listar(r));
+  return l && l.sort((a, b) => (b.carpeta - a.carpeta) || a.nombre.localeCompare(b.nombre));
+};
+const nombreValido = n => n && !/[\\/:*?"<>|]/.test(n) && n !== '.' && n !== '..';
+
+// ---------- ventanas ----------
+let ventanas = [], z = 1, serie = 0, activa = null;
+
+function ventana(titulo, {ancho = 460, alto = 340, alCerrar} = {}) {
+  const area = $('#escritorio').getBoundingClientRect();
+  const cuerpo = el('div', {className: 'cuerpo'});
+  const texto = el('span', {textContent: titulo});
+  const v = {id: ++serie, cuerpo, alCerrar, min: false, nombre: titulo};
+  const marco = el('section', {className: 'ventana'});
+  const barra = el('div', {className: 'titulo'}, texto,
+    boton('—', () => minimizar(v)),
+    boton('▢', () => { marco.classList.toggle('max'); enfocar(v); }),
+    boton('✕', () => cerrar(v)));
+  marco.append(barra, cuerpo);
+  const n = ventanas.length % 5;
+  Object.assign(marco.style, {width: Math.min(ancho, area.width) + 'px', height: Math.min(alto, area.height) + 'px',
+    left: Math.max(0, Math.min(100 + n * 24, area.width - ancho)) + 'px', top: Math.max(0, Math.min(10 + n * 24, area.height - alto)) + 'px'});
+  if (area.width < 600) marco.classList.add('max');
+  Object.assign(v, {marco, titulo: t => { texto.textContent = v.nombre = t; dibujarTareas(); }});
+  marco.addEventListener('pointerdown', () => activa !== v && enfocar(v));
+  barra.addEventListener('pointerdown', ev => {
+    if (ev.target.tagName === 'BUTTON' || marco.classList.contains('max')) return;
+    const dx = ev.clientX - marco.offsetLeft, dy = ev.clientY - marco.offsetTop;
+    barra.setPointerCapture(ev.pointerId);
+    barra.onpointermove = m => {
+      marco.style.left = Math.max(-marco.offsetWidth + 80, Math.min(area.width - 80, m.clientX - dx)) + 'px';
+      marco.style.top = Math.max(0, Math.min(area.height - 40, m.clientY - dy)) + 'px';
+      colocarWeb();
+    };
+    barra.onpointerup = barra.onpointercancel = () => { barra.onpointermove = null; };
+  });
+  $('#escritorio').append(marco);
+  ventanas.push(v);
+  enfocar(v);
+  return v;
+}
+function enfocar(v) {
+  activa = v; v.min = false; v.marco.hidden = false; v.marco.style.display = '';
+  v.marco.style.zIndex = ++z;
+  $('#menu').hidden = true;
+  dibujarTareas();
+}
+function siguiente() {
+  return ventanas.filter(v => !v.min).sort((a, b) => b.marco.style.zIndex - a.marco.style.zIndex)[0] || null;
+}
+function minimizar(v) {
+  v.min = true; v.marco.style.display = 'none';
+  activa = siguiente(); dibujarTareas();
+}
+function cerrar(v) {
+  if (!ventanas.includes(v) || (v.alCerrar && v.alCerrar() === false)) return;
+  v.marco.remove();
+  ventanas = ventanas.filter(x => x !== v);
+  activa = siguiente(); dibujarTareas();
+}
+function dibujarTareas() {
+  $('#tareas').replaceChildren(...ventanas.map(v =>
+    boton(v.nombre.slice(0, 18), () => (activa === v ? minimizar(v) : enfocar(v)), {className: activa === v ? 'activa' : ''})));
+  colocarWeb();
+}
+window.atras = () => {
+  if (!$('#menu').hidden) { $('#menu').hidden = true; colocarWeb(); } else if (activa) cerrar(activa);
+};
+
+// ---------- navegador ----------
+let nav = null;
+function colocarWeb() {
+  if (!nav) return;
+  const visible = activa === nav.v && $('#menu').hidden;
+  const r = nav.hueco.getBoundingClientRect();
+  Android.ventanaWeb(r.left, r.top, r.width, r.height, visible);
+}
+function direccion(t) {
+  t = t.trim();
+  if (/^https?:\/\//i.test(t)) return t;
+  if (/^[^\s]+\.[a-z]{2,}(\/\S*)?$/i.test(t)) return 'https://' + t;
+  return 'https://www.google.com/search?q=' + encodeURIComponent(t);
+}
+function navegador(url) {
+  if (nav) { enfocar(nav.v); if (url) Android.ir(url); return; }
+  const v = ventana('Navegador', {ancho: 700, alto: 500, alCerrar: () => {
+    Android.web('cerrar'); Android.ventanaWeb(0, 0, 1, 1, false); nav = null;
+  }});
+  const campo = el('input', {className: 'crece', placeholder: 'Buscar o escribir dirección', inputMode: 'url'});
+  const form = el('form', {className: 'herr'},
+    boton('←', () => Android.web('atras')), boton('→', () => Android.web('adelante')),
+    boton('⟳', () => Android.web('recargar')), campo, el('button', {textContent: 'Ir'}));
+  form.onsubmit = e => { e.preventDefault(); if (campo.value.trim()) Android.ir(direccion(campo.value)); campo.blur(); };
+  const hueco = el('div', {className: 'web', textContent: 'Navegador'});
+  v.cuerpo.append(form, hueco);
+  nav = {v, campo, hueco};
+  new ResizeObserver(colocarWeb).observe(hueco);
+  Android.ir(url || 'https://www.google.com');
+  colocarWeb();
+}
+window.alNavegar = u => { if (nav && u !== 'about:blank') nav.campo.value = u; };
+window.alDescargar = n => { aviso('Guardado en C:\\Descargas\\' + n); refrescar(); };
+
+// ---------- abrir e instalar ----------
+const exploradores = new Set();
+const refrescar = () => { exploradores.forEach(f => f()); dibujarIconos(); };
+const programas = () => (listar('Programas') || []).filter(f => f.carpeta && !f.nombre.startsWith('.'));
+const ejecutar = nombre => navegador('https://' + nombre.toLowerCase() + '.programa.local/index.html');
+const urlC = r => 'https://escritorio.local/_c/' + r.split('/').map(encodeURIComponent).join('/');
+
+function instalar(r) {
+  const res = JSON.parse(Android.instalar(r));
+  if (res.error) return res.error;
+  refrescar();
+  return 'Instalado: ' + res.nombre;
+}
+const SIN_APK = 'Los .apk y .exe no se pueden instalar dentro del escritorio. Se quedan guardados en C:.';
+
+function abrir(r) {
+  if (Android.tipoDe(r) === 'carpeta') return explorador(r);
+  const e = ext(r);
+  if (['apk', 'exe', 'msi'].includes(e)) return aviso(SIN_APK);
+  if (['zip', 'html', 'htm'].includes(e)) {
+    if (confirm('¿Instalar ' + base(r) + ' como programa?')) aviso(instalar(r));
+    return;
+  }
+  if (['bat', 'cmd'].includes(e)) return terminal(r);
+  const tag = {png: 'img', jpg: 'img', jpeg: 'img', gif: 'img', webp: 'img', bmp: 'img', svg: 'img',
+    mp4: 'video', webm: 'video', mp3: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio'}[e];
+  if (!tag) return notas(r);
+  ventana(base(r)).cuerpo.append(el(tag, {className: 'medio', src: urlC(r), controls: true}));
+}
+
+// ---------- apps ----------
+function explorador(inicio = '') {
+  let ruta = inicio, sel = null, copiado = null;
+  const v = ventana('Archivos', {alCerrar: () => exploradores.delete(pintar)});
+  const camino = el('b', {className: 'crece'});
+  const lista = el('div', {className: 'lista'});
+  const pedir = (msg, previo = '') => {
+    const n = (prompt(msg, previo) || '').trim();
+    if (n && !nombreValido(n)) { aviso('Nombre no válido'); return ''; }
+    return n;
+  };
+  const conSel = f => () => (sel ? f(unir(ruta, sel)) : aviso('Toca un archivo para seleccionarlo'));
+  const herr = el('div', {className: 'herr'},
+    boton('↑', () => { ruta = padre(ruta); sel = null; pintar(); }), camino,
+    boton('Abrir', conSel(abrir)),
+    boton('+ Carpeta', () => { const n = pedir('Nombre de la carpeta'); if (n) ok(Android.crearCarpeta(unir(ruta, n))); refrescar(); }),
+    boton('Copiar', conSel(r => { copiado = r; aviso('Copiado. Entra a una carpeta y pulsa Pegar'); })),
+    boton('Pegar', () => {
+      if (!copiado) return aviso('No hay nada copiado');
+      let n = base(copiado);
+      while (Android.tipoDe(unir(ruta, n))) n = 'copia-' + n;
+      ok(Android.copiar(copiado, unir(ruta, n), false)); refrescar();
+    }),
+    boton('Renombrar', conSel(r => { const n = pedir('Nuevo nombre', base(r)); if (n) ok(Android.copiar(r, unir(padre(r), n), true)); sel = null; refrescar(); })),
+    boton('Borrar', conSel(r => { if (confirm('¿Borrar ' + base(r) + '?')) ok(Android.borrar(r)); sel = null; refrescar(); })));
+  function pintar() {
+    if (ruta && Android.tipoDe(ruta) !== 'carpeta') ruta = '';
+    camino.textContent = ver(ruta);
+    const items = listar(ruta) || [];
+    lista.replaceChildren(...items.map(f => el('div', {
+      className: 'fila' + (sel === f.nombre ? ' sel' : ''),
+      // primer toque selecciona, segundo toque abre
+      onclick: () => {
+        if (sel !== f.nombre) { sel = f.nombre; return pintar(); }
+        if (f.carpeta) { ruta = unir(ruta, f.nombre); sel = null; pintar(); } else abrir(unir(ruta, f.nombre));
+      }
+    }, el('b', {textContent: f.carpeta ? '📁' : '📄'}), el('span', {textContent: f.nombre}),
+      el('small', {textContent: f.carpeta ? '' : Math.ceil(f.tam / 1024) + ' KB'}))));
+    if (!items.length) lista.append(el('div', {className: 'fila', textContent: 'Carpeta vacía'}));
+  }
+  v.cuerpo.append(herr, lista);
+  exploradores.add(pintar);
+  pintar();
+}
+
+function notas(r) {
+  let original = '';
+  if (r) {
+    const d = JSON.parse(Android.leer(r));
+    if (d.texto === undefined) return aviso('No se puede abrir como texto');
+    original = d.texto;
+  }
+  const area = el('textarea', {value: original, spellcheck: false});
+  const v = ventana(r ? base(r) : 'Bloc de notas', {alCerrar: () => area.value === original || confirm('¿Cerrar sin guardar?')});
+  const guardar = () => {
+    if (!r) {
+      const n = (prompt('Guardar en Documentos como', 'nota.txt') || '').trim();
+      if (!n) return;
+      if (!nombreValido(n)) return aviso('Nombre no válido');
+      if (Android.tipoDe('Documentos/' + n) && !confirm('Ya existe. ¿Reemplazar?')) return;
+      r = 'Documentos/' + n;
+    }
+    if (ok(Android.escribir(r, area.value))) { original = area.value; v.titulo(base(r)); aviso('Guardado'); refrescar(); }
+  };
+  v.cuerpo.append(el('div', {className: 'herr'}, boton('Guardar', guardar)), area);
+}
+
+function calculadora() {
+  const v = ventana('Calculadora', {ancho: 260, alto: 360});
+  const pantalla = el('output', {textContent: '0'});
+  let a = null, op = null, nuevo = true;
+  const num = () => parseFloat(pantalla.textContent);
+  const operar = () => {
+    if (op === null || a === null) return;
+    const b = num();
+    const r = {'+': a + b, '−': a - b, '×': a * b, '÷': a / b}[op];
+    pantalla.textContent = Number.isFinite(r) ? String(+r.toPrecision(12)) : 'Error';
+  };
+  const tecla = k => {
+    if (pantalla.textContent === 'Error') { pantalla.textContent = '0'; a = op = null; nuevo = true; }
+    if (/[0-9.]/.test(k)) {
+      if (nuevo) { pantalla.textContent = k === '.' ? '0.' : k; nuevo = false; }
+      else if (k !== '.' || !pantalla.textContent.includes('.')) pantalla.textContent = pantalla.textContent === '0' && k !== '.' ? k : pantalla.textContent + k;
+    } else if (k === 'C') { pantalla.textContent = '0'; a = op = null; nuevo = true; }
+    else if (k === '±') pantalla.textContent = String(-num());
+    else if (k === '%') { pantalla.textContent = String(num() / 100); nuevo = true; }
+    else if (k === '⌫') pantalla.textContent = pantalla.textContent.slice(0, -1) || '0';
+    else if (k === '=') { operar(); a = op = null; nuevo = true; }
+    else { if (!nuevo) operar(); a = num(); op = k; nuevo = true; }
+  };
+  v.cuerpo.append(el('div', {className: 'calc'}, pantalla,
+    ...['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '⌫', '0', '.', '='].map(k => boton(k, () => tecla(k)))));
+}
+
+function pintura() {
+  const v = ventana('Pintura', {ancho: 480, alto: 420});
+  const lienzo = el('canvas', {width: 600, height: 400});
+  const g = lienzo.getContext('2d');
+  const color = el('input', {type: 'color', value: '#1d4ed8'});
+  const grosor = el('select', {}, ...[2, 5, 12, 24].map(n => el('option', {value: n, textContent: n + ' px'})));
+  const limpiar = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400); };
+  limpiar();
+  const punto = e => { const r = lienzo.getBoundingClientRect(); return [(e.clientX - r.left) * 600 / r.width, (e.clientY - r.top) * 400 / r.height]; };
+  lienzo.onpointerdown = e => {
+    lienzo.setPointerCapture(e.pointerId);
+    g.strokeStyle = color.value; g.lineWidth = +grosor.value; g.lineCap = g.lineJoin = 'round';
+    let [x, y] = punto(e);
+    lienzo.onpointermove = m => { g.beginPath(); g.moveTo(x, y); [x, y] = punto(m); g.lineTo(x, y); g.stroke(); };
+    lienzo.onpointerup = lienzo.onpointercancel = () => { lienzo.onpointermove = null; };
+  };
+  // guarda el dibujo como .svg para que se pueda volver a abrir
+  const guardar = () => {
+    const n = 'dibujo-' + Date.now() + '.svg';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><image width="600" height="400" href="' + lienzo.toDataURL('image/png') + '"/></svg>';
+    if (ok(Android.escribir('Imagenes/' + n, svg))) { aviso('Guardado en C:\\Imagenes'); refrescar(); }
+  };
+  v.cuerpo.append(el('div', {className: 'herr'}, color, grosor, boton('Limpiar', limpiar), boton('Guardar', guardar)), lienzo);
+}
+
+const FONDOS = {
+  'Azul': 'linear-gradient(135deg,#0f2c4d,#2f80ed)', 'Noche': 'linear-gradient(160deg,#05060a,#27204a)',
+  'Bosque': 'linear-gradient(135deg,#0b3d2e,#3aa76d)', 'Atardecer': 'linear-gradient(135deg,#4a1c40,#e8743b)'
+};
+function preferencia(clave, valor) {
+  try {
+    if (valor !== undefined) localStorage.setItem(clave, valor);
+    return localStorage.getItem(clave);
+  } catch { return null; }
+}
+const ponerFondo = () => document.documentElement.style.setProperty('--fondo', FONDOS[preferencia('fondo')] || FONDOS.Azul);
+
+function configuracion() {
+  const v = ventana('Configuración', {ancho: 380, alto: 380});
+  const s = JSON.parse(Android.sistema());
+  const gb = n => (n / 1073741824).toFixed(1) + ' GB';
+  const sel = el('select', {onchange: () => { preferencia('fondo', sel.value); ponerFondo(); }},
+    ...Object.keys(FONDOS).map(n => el('option', {textContent: n})));
+  sel.value = preferencia('fondo') || 'Azul';
+  v.cuerpo.append(el('div', {className: 'hoja'},
+    el('b', {textContent: 'Fondo de pantalla'}), sel,
+    el('b', {textContent: 'Sistema'}),
+    el('div', {textContent: 'Equipo: ' + s.modelo}), el('div', {textContent: 'Android: ' + s.android}),
+    el('div', {textContent: 'Batería: ' + s.bateria + '%'}), el('div', {textContent: 'Espacio libre: ' + gb(s.libre) + ' de ' + gb(s.total)}),
+    el('b', {textContent: 'Programas instalados'}),
+    ...programas().map(p => el('div', {}, p.nombre + ' ', boton('Desinstalar', () => {
+      if (confirm('¿Desinstalar ' + p.nombre + '?')) { ok(Android.borrar('Programas/' + p.nombre)); refrescar(); cerrar(v); configuracion(); }
+    }))), programas().length ? '' : el('div', {textContent: 'Ninguno todavía'})));
+}
+
+// ---------- terminal ----------
+const AYUDA = `dir [ruta]        ver archivos
+cd <ruta>         cambiar de carpeta
+md / rd [/s]      crear o borrar carpeta
+type <archivo>    leer un archivo
+echo texto > a    escribir (>> añade)
+copy / move / ren origen destino
+del <archivo>     borrar
+tree              árbol de carpetas
+start <algo>      abrir archivo, programa o web
+instalar <zip>    instalar programa web
+tasklist / taskkill <n>
+systeminfo, ver, date, time, cls, exit
+Los archivos .bat se ejecutan escribiendo su nombre.
+Usa comillas si el nombre tiene espacios.`;
+
+function terminal(guion) {
+  let cwd = '';
+  const v = ventana('Símbolo del sistema', {ancho: 520, alto: 340});
+  const salida = el('pre');
+  const pre = el('span');
+  const campo = el('input', {autocapitalize: 'off', autocomplete: 'off', spellcheck: false});
+  const form = el('form', {}, pre, campo);
+  const p = t => { salida.append(t + '\n'); salida.scrollTop = salida.scrollHeight; };
+  const prompt_ = () => { pre.textContent = ver(cwd) + '>'; };
+
+  function resolver(a = '') {
+    let t = a.replace(/\\/g, '/');
+    const absoluta = /^c:/i.test(t) || t.startsWith('/');
+    const partes = absoluta ? [] : cwd.split('/').filter(Boolean);
+    for (const x of t.replace(/^c:/i, '').split('/')) {
+      if (x === '..') partes.pop();
+      else if (x && x !== '.') partes.push(x);
+    }
+    return partes.join('/');
+  }
+  const error = e => { if (e) p(e); };
+  function arbol(r, sangria, nivel) {
+    for (const f of listar(r) || []) {
+      p(sangria + '└ ' + f.nombre);
+      if (f.carpeta && nivel < 4) arbol(unir(r, f.nombre), sangria + '  ', nivel + 1);
+    }
+  }
+  function correr(linea, nivel = 0) {
+    const red = linea.match(/^\s*@?echo\s(.*?)\s*(>>?)\s*(.+?)\s*$/i);
+    if (red) {
+      const r = resolver(red[3].replace(/^"|"$/g, ''));
+      const previo = red[2] === '>>' ? JSON.parse(Android.leer(r)).texto || '' : '';
+      error(Android.escribir(r, previo + red[1] + '\n'));
+      return refrescar();
+    }
+    const [cmd = '', ...a] = (linea.match(/"[^"]*"|\S+/g) || []).map(s => s.replace(/^"|"$/g, ''));
+    const falta = n => { if (a.length >= n) return false; p('Faltan datos. Escribe: ayuda'); return true; };
+    switch (cmd.toLowerCase().replace(/^@/, '')) {
+      case '': case 'rem': case 'pause': break;
+      case 'ayuda': case 'help': p(AYUDA); break;
+      case 'cls': salida.textContent = ''; break;
+      case 'ver': p('Escritorio X 1.0'); break;
+      case 'echo': if (a.join(' ').toLowerCase() !== 'off') p(a.join(' ')); break;
+      case 'dir': case 'ls': {
+        const r = resolver(a[0]), l = listar(r);
+        if (!l) { p('No se encuentra la ruta'); break; }
+        p(' Directorio de ' + ver(r) + '\n');
+        l.forEach(f => p((f.carpeta ? '<DIR>'.padEnd(12) : String(f.tam).padStart(10) + '  ') + f.nombre));
+        p(l.length + ' elementos');
+        break;
+      }
+      case 'cd': {
+        if (!a.length) { p(ver(cwd)); break; }
+        const r = resolver(a.join(' '));
+        if (r && Android.tipoDe(r) !== 'carpeta') p('No se encuentra la ruta'); else cwd = r;
+        break;
+      }
+      case 'md': case 'mkdir': if (!falta(1)) error(Android.crearCarpeta(resolver(a[0]))); refrescar(); break;
+      case 'rd': case 'rmdir': {
+        const todo = a[0] && a[0].toLowerCase() === '/s';
+        if (todo) a.shift();
+        if (falta(1)) break;
+        const r = resolver(a[0]);
+        if (Android.tipoDe(r) !== 'carpeta') p('No es una carpeta');
+        else if (!todo && listar(r).length) p('La carpeta no está vacía (usa rd /s)');
+        else error(Android.borrar(r));
+        refrescar(); break;
+      }
+      case 'del': case 'rm': {
+        if (falta(1)) break;
+        const r = resolver(a[0]);
+        if (Android.tipoDe(r) !== 'archivo') p('No se encuentra el archivo'); else error(Android.borrar(r));
+        refrescar(); break;
+      }
+      case 'copy': case 'move': if (!falta(2)) error(Android.copiar(resolver(a[0]), resolver(a[1]), cmd.toLowerCase() === 'move')); refrescar(); break;
+      case 'ren': {
+        if (falta(2)) break;
+        const r = resolver(a[0]);
+        if (!nombreValido(a[1])) p('Nombre no válido'); else error(Android.copiar(r, unir(padre(r), a[1]), true));
+        refrescar(); break;
+      }
+      case 'type': {
+        if (falta(1)) break;
+        const d = JSON.parse(Android.leer(resolver(a[0])));
+        p(d.texto !== undefined ? d.texto : 'No se puede leer el archivo');
+        break;
+      }
+      case 'tree': p(ver(cwd)); arbol(cwd, '', 0); break;
+      case 'start': {
+        if (falta(1)) break;
+        const t = a.join(' ');
+        const prog = programas().find(x => x.nombre.toLowerCase() === t.toLowerCase());
+        if (prog) ejecutar(prog.nombre);
+        else if (Android.tipoDe(resolver(t))) abrir(resolver(t));
+        else if (APPS.some(x => x.alias === t.toLowerCase())) APPS.find(x => x.alias === t.toLowerCase()).abrir();
+        else if (/^https?:|\.[a-z]{2,}(\/|$)/i.test(t)) navegador(direccion(t));
+        else p('No se encuentra: ' + t);
+        break;
+      }
+      case 'instalar': case 'install': if (!falta(1)) p(instalar(resolver(a[0]))); break;
+      case 'tasklist': ventanas.forEach(x => p(String(x.id).padEnd(5) + x.nombre)); break;
+      case 'taskkill': {
+        const x = ventanas.find(w => String(w.id) === a[a.length - 1]);
+        if (x) cerrar(x); else p('No existe ese número (mira tasklist)');
+        break;
+      }
+      case 'systeminfo': {
+        const s = JSON.parse(Android.sistema());
+        p(`Equipo: ${s.modelo}\nAndroid: ${s.android}\nBatería: ${s.bateria}%\nEspacio libre: ${(s.libre / 1073741824).toFixed(1)} GB`);
+        break;
+      }
+      case 'date': p(new Date().toLocaleDateString('es')); break;
+      case 'time': p(new Date().toLocaleTimeString('es')); break;
+      case 'exit': cerrar(v); break;
+      default: {
+        const r = resolver(cmd);
+        if (['bat', 'cmd'].includes(ext(r)) && Android.tipoDe(r) === 'archivo') lote(r, nivel + 1);
+        else p('"' + cmd + '" no se reconoce como un comando. Escribe: ayuda');
+      }
+    }
+    prompt_();
+  }
+  function lote(r, nivel) {
+    if (nivel > 5) return p('Demasiados .bat encadenados');
+    const d = JSON.parse(Android.leer(r));
+    (d.texto || '').split(/\r?\n/).slice(0, 500).forEach(l => correr(l, nivel));
+  }
+  form.onsubmit = e => {
+    e.preventDefault();
+    const l = campo.value; campo.value = '';
+    p(ver(cwd) + '>' + l);
+    correr(l);
+  };
+  v.cuerpo.append(el('div', {className: 'consola'}, salida, form));
+  p('Escritorio X [Versión 1.0]\nEscribe "ayuda" para ver los comandos.\n');
+  if (guion) lote(guion, 1);
+  prompt_();
+}
+
+// ---------- escritorio y menú ----------
+const APPS = [
+  {icono: '💻', nombre: 'Este equipo', alias: 'explorer', abrir: () => explorador('')},
+  {icono: '📥', nombre: 'Descargas', alias: 'descargas', abrir: () => explorador('Descargas')},
+  {icono: '🌐', nombre: 'Navegador', alias: 'navegador', abrir: () => navegador()},
+  {icono: '⬛', nombre: 'Terminal', alias: 'cmd', abrir: () => terminal()},
+  {icono: '📝', nombre: 'Bloc de notas', alias: 'notepad', abrir: () => notas()},
+  {icono: '🧮', nombre: 'Calculadora', alias: 'calc', abrir: calculadora},
+  {icono: '🎨', nombre: 'Pintura', alias: 'paint', abrir: pintura},
+  {icono: '⚙️', nombre: 'Configuración', alias: 'control', abrir: configuracion}
+];
+const todas = () => APPS.concat(programas().map(p => ({icono: '🧩', nombre: p.nombre, abrir: () => ejecutar(p.nombre)})));
+function dibujarIconos() {
+  $('#iconos').replaceChildren(...todas().map(a =>
+    el('button', {className: 'icono', onclick: a.abrir}, el('b', {textContent: a.icono}), a.nombre)));
+}
+$('#inicio').onclick = () => {
+  const m = $('#menu');
+  m.replaceChildren(...todas().map(a => boton(a.icono + '  ' + a.nombre, () => { m.hidden = true; a.abrir(); colocarWeb(); })),
+    boton('⏻  Apagar', () => Android.apagar()));
+  m.hidden = !m.hidden;
+  colocarWeb();
+};
+$('#escritorio').addEventListener('pointerdown', e => {
+  if (e.target.id === 'iconos') { $('#menu').hidden = true; colocarWeb(); }
+});
+const reloj = () => {
+  const d = new Date();
+  $('#reloj').replaceChildren(d.toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'}), el('br'), d.toLocaleDateString('es'));
+};
+addEventListener('resize', colocarWeb);
+reloj(); setInterval(reloj, 10000);
+ponerFondo();
+dibujarIconos();
