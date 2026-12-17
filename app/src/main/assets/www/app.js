@@ -89,6 +89,7 @@ function dibujarTareas() {
   colocarWeb();
 }
 window.atras = () => {
+  if (bloqueado) return;
   if (!$('#menu').hidden) { $('#menu').hidden = true; colocarWeb(); } else if (activa) cerrar(activa);
 };
 
@@ -96,7 +97,7 @@ window.atras = () => {
 let nav = null;
 function colocarWeb() {
   if (!nav) return;
-  const visible = activa === nav.v && $('#menu').hidden;
+  const visible = !bloqueado && activa === nav.v && $('#menu').hidden;
   const r = nav.hueco.getBoundingClientRect();
   Android.ventanaWeb(r.left, r.top, r.width, r.height, visible);
 }
@@ -150,6 +151,10 @@ function abrir(r) {
     return;
   }
   if (['bat', 'cmd'].includes(e)) return terminal(r);
+  if (e === 'chispa') {
+    // Aceptar ejecuta; Cancelar abre el código para leerlo o cambiarlo
+    return confirm('¿Ejecutar ' + base(r) + '?\n(Cancelar para ver el código)') ? lanzarChispa(r) : notas(r);
+  }
   const tag = {png: 'img', jpg: 'img', jpeg: 'img', gif: 'img', webp: 'img', bmp: 'img', svg: 'img',
     mp4: 'video', webm: 'video', mp3: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio'}[e];
   if (!tag) return notas(r);
@@ -220,7 +225,9 @@ function notas(r) {
     }
     if (ok(Android.escribir(r, area.value))) { original = area.value; v.titulo(base(r)); aviso('Guardado'); refrescar(); }
   };
-  v.cuerpo.append(el('div', {className: 'herr'}, boton('Guardar', guardar)), area);
+  const probar = () => { guardar(); if (r && ext(r) === 'chispa') lanzarChispa(r); else aviso('Guárdalo con un nombre que termine en .chispa'); };
+  const instalarApp = () => { guardar(); if (r && ext(r) === 'chispa') aviso(instalarChispa(r)); else aviso('Guárdalo con un nombre que termine en .chispa'); };
+  v.cuerpo.append(el('div', {className: 'herr'}, boton('Guardar', guardar), boton('▶ Ejecutar', probar), boton('Instalar como app', instalarApp)), area);
 }
 
 function calculadora() {
@@ -285,24 +292,21 @@ function preferencia(clave, valor) {
     return localStorage.getItem(clave);
   } catch { return null; }
 }
-const ponerFondo = () => document.documentElement.style.setProperty('--fondo', FONDOS[preferencia('fondo')] || FONDOS.Azul);
-
 function configuracion() {
   const v = ventana('Configuración', {ancho: 380, alto: 380});
   const s = JSON.parse(Android.sistema());
   const gb = n => (n / 1073741824).toFixed(1) + ' GB';
-  const sel = el('select', {onchange: () => { preferencia('fondo', sel.value); ponerFondo(); }},
-    ...Object.keys(FONDOS).map(n => el('option', {textContent: n})));
-  sel.value = preferencia('fondo') || 'Azul';
   v.cuerpo.append(el('div', {className: 'hoja'},
-    el('b', {textContent: 'Fondo de pantalla'}), sel,
+    el('b', {textContent: 'Fondo de pantalla'}), selectorFondo('fondo'),
+    el('b', {textContent: 'Fondo de inicio (bloqueo)'}), selectorFondo('bloqueo'),
+    el('b', {textContent: 'Contraseña'}), ...ajustesClave(),
     el('b', {textContent: 'Sistema'}),
     el('div', {textContent: 'Equipo: ' + s.modelo}), el('div', {textContent: 'Android: ' + s.android}),
     el('div', {textContent: 'Batería: ' + s.bateria + '%'}), el('div', {textContent: 'Espacio libre: ' + gb(s.libre) + ' de ' + gb(s.total)}),
     el('b', {textContent: 'Programas instalados'}),
-    ...programas().map(p => el('div', {}, p.nombre + ' ', boton('Desinstalar', () => {
-      if (confirm('¿Desinstalar ' + p.nombre + '?')) { ok(Android.borrar('Programas/' + p.nombre)); refrescar(); cerrar(v); configuracion(); }
-    }))), programas().length ? '' : el('div', {textContent: 'Ninguno todavía'})));
+    ...instalados().map(p => el('div', {}, p.nombre + ' ', boton('Desinstalar', () => {
+      if (confirm('¿Desinstalar ' + p.nombre + '?')) { ok(Android.borrar(p.ruta)); refrescar(); cerrar(v); configuracion(); }
+    }))), instalados().length ? '' : el('div', {textContent: 'Ninguno todavía'})));
 }
 
 // ---------- terminal ----------
@@ -315,7 +319,9 @@ copy / move / ren origen destino
 del <archivo>     borrar
 tree              árbol de carpetas
 start <algo>      abrir archivo, programa o web
-instalar <zip>    instalar programa web
+instalar <algo>   instalar .zip, .html o .chispa
+chispa <archivo>  ejecutar un programa Chispa
+chispa mostrar 2+2   probar una línea
 tasklist / taskkill <n>
 systeminfo, ver, date, time, cls, exit
 Los archivos .bat se ejecutan escribiendo su nombre.
@@ -342,6 +348,7 @@ function terminal(guion) {
     return partes.join('/');
   }
   const error = e => { if (e) p(e); };
+  const chispaLinea = Chispa.crear(anfitrion(p, 'Chispa'));
   function arbol(r, sangria, nivel) {
     for (const f of listar(r) || []) {
       p(sangria + '└ ' + f.nombre);
@@ -356,13 +363,19 @@ function terminal(guion) {
       error(Android.escribir(r, previo + red[1] + '\n'));
       return refrescar();
     }
+    const directa = linea.match(/^\s*chispa\s+(.+)$/i);
+    if (directa) {
+      const t = directa[1].trim().replace(/^"|"$/g, '');
+      if (ext(t) === 'chispa') lanzarChispa(resolver(t), p); else chispaLinea(directa[1]);
+      return prompt_();
+    }
     const [cmd = '', ...a] = (linea.match(/"[^"]*"|\S+/g) || []).map(s => s.replace(/^"|"$/g, ''));
     const falta = n => { if (a.length >= n) return false; p('Faltan datos. Escribe: ayuda'); return true; };
     switch (cmd.toLowerCase().replace(/^@/, '')) {
       case '': case 'rem': case 'pause': break;
       case 'ayuda': case 'help': p(AYUDA); break;
       case 'cls': salida.textContent = ''; break;
-      case 'ver': p('Escritorio X 1.0'); break;
+      case 'ver': p('Escritorio X 1.1'); break;
       case 'echo': if (a.join(' ').toLowerCase() !== 'off') p(a.join(' ')); break;
       case 'dir': case 'ls': {
         const r = resolver(a[0]), l = listar(r);
@@ -412,15 +425,20 @@ function terminal(guion) {
       case 'start': {
         if (falta(1)) break;
         const t = a.join(' ');
-        const prog = programas().find(x => x.nombre.toLowerCase() === t.toLowerCase());
-        if (prog) ejecutar(prog.nombre);
+        const prog = instalados().find(x => x.nombre.toLowerCase() === t.toLowerCase());
+        if (prog) prog.abrir();
         else if (Android.tipoDe(resolver(t))) abrir(resolver(t));
         else if (APPS.some(x => x.alias === t.toLowerCase())) APPS.find(x => x.alias === t.toLowerCase()).abrir();
         else if (/^https?:|\.[a-z]{2,}(\/|$)/i.test(t)) navegador(direccion(t));
         else p('No se encuentra: ' + t);
         break;
       }
-      case 'instalar': case 'install': if (!falta(1)) p(instalar(resolver(a[0]))); break;
+      case 'instalar': case 'install': {
+        if (falta(1)) break;
+        const r = resolver(a.join(' '));
+        p(ext(r) === 'chispa' ? instalarChispa(r) : instalar(r));
+        break;
+      }
       case 'tasklist': ventanas.forEach(x => p(String(x.id).padEnd(5) + x.nombre)); break;
       case 'taskkill': {
         const x = ventanas.find(w => String(w.id) === a[a.length - 1]);
@@ -438,6 +456,7 @@ function terminal(guion) {
       default: {
         const r = resolver(cmd);
         if (['bat', 'cmd'].includes(ext(r)) && Android.tipoDe(r) === 'archivo') lote(r, nivel + 1);
+        else if (ext(r) === 'chispa' && Android.tipoDe(r) === 'archivo') lanzarChispa(r, p);
         else p('"' + cmd + '" no se reconoce como un comando. Escribe: ayuda');
       }
     }
@@ -455,7 +474,7 @@ function terminal(guion) {
     correr(l);
   };
   v.cuerpo.append(el('div', {className: 'consola'}, salida, form));
-  p('Escritorio X [Versión 1.0]\nEscribe "ayuda" para ver los comandos.\n');
+  p('Escritorio X [Versión 1.1]\nEscribe "ayuda" para ver los comandos.\n');
   if (guion) lote(guion, 1);
   prompt_();
 }
@@ -471,7 +490,9 @@ const APPS = [
   {icono: '🎨', nombre: 'Pintura', alias: 'paint', abrir: pintura},
   {icono: '⚙️', nombre: 'Configuración', alias: 'control', abrir: configuracion}
 ];
-const todas = () => APPS.concat(programas().map(p => ({icono: '🧩', nombre: p.nombre, abrir: () => ejecutar(p.nombre)})));
+const instalados = () => programas().map(p => ({icono: '🧩', nombre: p.nombre, ruta: 'Programas/' + p.nombre, abrir: () => ejecutar(p.nombre)}))
+  .concat(appsChispa());
+const todas = () => APPS.concat(instalados());
 function dibujarIconos() {
   $('#iconos').replaceChildren(...todas().map(a =>
     el('button', {className: 'icono', onclick: a.abrir}, el('b', {textContent: a.icono}), a.nombre)));
@@ -479,6 +500,7 @@ function dibujarIconos() {
 $('#inicio').onclick = () => {
   const m = $('#menu');
   m.replaceChildren(...todas().map(a => boton(a.icono + '  ' + a.nombre, () => { m.hidden = true; a.abrir(); colocarWeb(); })),
+    boton('🔒  Bloquear', bloquear),
     boton('⏻  Apagar', () => Android.apagar()));
   m.hidden = !m.hidden;
   colocarWeb();
@@ -492,5 +514,3 @@ const reloj = () => {
 };
 addEventListener('resize', colocarWeb);
 reloj(); setInterval(reloj, 10000);
-ponerFondo();
-dibujarIconos();

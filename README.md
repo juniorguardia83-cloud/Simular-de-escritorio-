@@ -6,6 +6,8 @@ Un escritorio tipo PC para Android: ventanas, barra de tareas, menú de inicio y
 Entra en **Releases** (a la derecha de la página del repo) y baja `EscritorioX.apk`.
 
 ## Incluye
+Lenguaje propio **Chispa** (ver `CHISPA.md`), contraseña y fondos.
+
 Archivos, navegador (motor Chromium de Android, con Google), terminal, bloc de notas,
 calculadora, pintura y configuración.
 
