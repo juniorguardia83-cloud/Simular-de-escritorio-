@@ -17,11 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      # Conserva la misma firma entre versiones para poder actualizar sin desinstalar
+      # La firma se crea una vez y se reutiliza para poder actualizar sin desinstalar
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: firma-escritorio-x
+          path: firma/escritorio.keystore
+          key: firma-escritorio-x-v2
+      - name: Crear la firma si no existe
+        run: |
+          mkdir -p firma
+          test -f firma/escritorio.keystore || keytool -genkeypair -keystore firma/escritorio.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Escritorio X"
       - name: Incluir Python (Pyodide)
         run: |
           npm pack pyodide@0.27.7

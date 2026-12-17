@@ -10,6 +10,12 @@ android {
         versionCode 3
         versionName '1.2'
     }
+    signingConfigs {
+        debug {
+            def firma = rootProject.file('firma/escritorio.keystore')
+            if (firma.exists()) storeFile firma
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
